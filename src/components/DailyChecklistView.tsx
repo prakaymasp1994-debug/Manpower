@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   ChevronLeft,
@@ -49,6 +49,8 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [affiliationFilter, setAffiliationFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AttendanceStatus>('ALL');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   const today = getTodayDateString();
 
@@ -144,7 +146,60 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
     setStatusFilter('ALL');
   };
 
-  const handleExportDailyCsv = () => {
+  const filteredEmployeeIds = useMemo(
+    () => filteredEmployees.map((e) => e.employeeId),
+    [filteredEmployees]
+  );
+
+  const selectedVisibleIds = useMemo(
+    () => filteredEmployeeIds.filter((id) => selectedIds.has(id)),
+    [filteredEmployeeIds, selectedIds]
+  );
+
+  const allVisibleSelected =
+    filteredEmployeeIds.length > 0 &&
+    selectedVisibleIds.length === filteredEmployeeIds.length;
+  const someVisibleSelected =
+    selectedVisibleIds.length > 0 && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  const toggleSelectOne = (employeeId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(employeeId)) {
+        next.delete(employeeId);
+      } else {
+        next.add(employeeId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        filteredEmployeeIds.forEach((id) => next.delete(id));
+      } else {
+        filteredEmployeeIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
+  const handleExportDailyCsv = (onlySelected = false) => {
+    const targetList = onlySelected
+      ? filteredEmployees.filter((e) => selectedIds.has(e.employeeId))
+      : filteredEmployees;
     const headers = [
       'วันที่',
       'รหัสพนักงาน',
@@ -159,7 +214,7 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
       'สถานะปฏิบัติงาน',
       'หมายเหตุ',
     ];
-    const rows = filteredEmployees.map((emp) => {
+    const rows = targetList.map((emp) => {
       const st = getEmployeeStatus(emp.employeeId);
       return [
         selectedDate,
@@ -446,7 +501,7 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
               <button
                 type="button"
                 disabled={filteredEmployees.length === 0}
-                onClick={handleExportDailyCsv}
+                onClick={() => handleExportDailyCsv(false)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -456,12 +511,71 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
           </div>
         </div>
 
+        {/* Bulk Selection Action Bar */}
+        {selectedVisibleIds.length > 0 && (
+          <div className="px-5 py-3 border-b border-teal-200/80 bg-teal-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-xs text-teal-950 tabular-nums">
+              <span className="font-semibold">
+                เลือกแล้ว {selectedVisibleIds.length} คน
+              </span>
+              <span aria-hidden="true" className="text-teal-700/40">
+                ·
+              </span>
+              <span className="text-teal-800">ตั้งสถานะพร้อมกัน:</span>
+              <div className="inline-flex flex-wrap items-center gap-1">
+                {SELECTABLE_STATUSES.map((st) => {
+                  const meta = ATTENDANCE_STATUS_META[st];
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => onBulkSetStatus(selectedVisibleIds, st)}
+                      className="px-2.5 py-1 text-xs font-medium rounded-md border border-teal-800/20 bg-white hover:bg-[#0F5257] hover:text-white hover:border-[#0F5257] text-teal-900 transition-colors whitespace-nowrap"
+                    >
+                      {meta.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExportDailyCsv(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-teal-800/20 bg-white hover:bg-teal-100/50 px-2.5 py-1 text-xs font-medium text-teal-900 transition-colors whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>ส่งออกที่เลือก</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="text-xs font-medium text-teal-800 hover:text-teal-950 hover:underline px-2 py-1 whitespace-nowrap"
+              >
+                ยกเลิกการเลือก
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[980px]">
+          <table className="w-full text-left border-collapse min-w-[1020px]">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                <th className="py-3 pl-5 pr-3 w-[112px]">รหัสพนักงาน</th>
+                <th className="py-3 pl-5 pr-2 w-[44px]">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    disabled={filteredEmployees.length === 0}
+                    aria-label="เลือกพนักงานทั้งหมด"
+                    className="h-4 w-4 rounded border-slate-300 accent-[#0F5257] cursor-pointer align-middle"
+                  />
+                </th>
+                <th className="py-3 pl-2 pr-3 w-[112px]">รหัสพนักงาน</th>
                 <th className="py-3 px-3">รายชื่อพนักงาน / ตำแหน่ง</th>
                 <th className="py-3 px-3">ส่วนงาน / แผนก</th>
                 <th className="py-3 px-3">ช่องทางหลัก / ย่อย</th>
@@ -473,7 +587,7 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
             <tbody className="divide-y divide-slate-100 text-sm">
               {filteredEmployees.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center">
+                  <td colSpan={8} className="py-12 text-center">
                     <div className="text-sm font-medium text-slate-700">
                       ไม่พบรายชื่อพนักงานที่ตรงกับเงื่อนไข
                     </div>
@@ -495,12 +609,24 @@ export const DailyChecklistView: React.FC<DailyChecklistViewProps> = ({
                 filteredEmployees.map((emp) => {
                   const currentStatus = getEmployeeStatus(emp.employeeId);
                   const currentNote = getEmployeeNote(emp.employeeId);
+                  const isChecked = selectedIds.has(emp.employeeId);
                   return (
                     <tr
                       key={emp.id}
-                      className="hover:bg-teal-50/25 transition-colors align-middle"
+                      className={`transition-colors align-middle ${
+                        isChecked ? 'bg-teal-50/60 hover:bg-teal-50/80' : 'hover:bg-teal-50/25'
+                      }`}
                     >
-                      <td className="py-3 pl-5 pr-3 font-mono text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                      <td className="py-3 pl-5 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectOne(emp.employeeId)}
+                          aria-label={`เลือก ${emp.employeeId} ${emp.name}`}
+                          className="h-4 w-4 rounded border-slate-300 accent-[#0F5257] cursor-pointer align-middle"
+                        />
+                      </td>
+                      <td className="py-3 pl-2 pr-3 font-mono text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
                         <div>{emp.employeeId}</div>
                         <div className="text-[11px] text-slate-400 font-sans mt-0.5">
                           {emp.level}

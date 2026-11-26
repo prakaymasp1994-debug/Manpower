@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Download, ArrowUpDown, X } from 'lucide-react';
 import { ATTENDANCE_STATUS_META, DailyEntry, Employee } from '../types';
 import { downloadCsv, formatThaiDate } from '../utils/exportCsv';
@@ -25,6 +25,8 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [sortField, setSortField] = useState<SortField>('employeeId');
   const [sortAsc, setSortAsc] = useState(true);
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   const departments = useMemo(
     () => Array.from(new Set(employees.map((e) => e.department).filter(Boolean))).sort(),
@@ -116,7 +118,52 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
     }
   };
 
-  const handleExport = () => {
+  const filteredIds = useMemo(() => filtered.map((e) => e.employeeId), [filtered]);
+
+  const selectedVisibleIds = useMemo(
+    () => filteredIds.filter((id) => selectedIds.has(id)),
+    [filteredIds, selectedIds]
+  );
+
+  const allVisibleSelected =
+    filteredIds.length > 0 && selectedVisibleIds.length === filteredIds.length;
+  const someVisibleSelected =
+    selectedVisibleIds.length > 0 && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  const toggleSelectOne = (employeeId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(employeeId)) {
+        next.delete(employeeId);
+      } else {
+        next.add(employeeId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        filteredIds.forEach((id) => next.delete(id));
+      } else {
+        filteredIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const handleExport = (onlySelected = false) => {
+    const targetList = onlySelected
+      ? filtered.filter((e) => selectedIds.has(e.employeeId))
+      : filtered;
     const headers = [
       'Level',
       'ตำแหน่ง',
@@ -128,7 +175,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       'ช่องทางย่อย',
       'สังกัด',
     ];
-    const rows = filtered.map((e) => [
+    const rows = targetList.map((e) => [
       e.level,
       e.position,
       e.employeeId,
@@ -162,7 +209,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             <button
               type="button"
               disabled={filtered.length === 0}
-              onClick={handleExport}
+              onClick={() => handleExport(false)}
               className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="h-3.5 w-3.5" />
@@ -258,9 +305,35 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           </div>
         </div>
 
+        {/* Selection Bar */}
+        {selectedVisibleIds.length > 0 && (
+          <div className="px-5 py-2.5 border-b border-teal-200/80 bg-teal-50/70 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-teal-950 tabular-nums">
+              เลือกพนักงานแล้ว {selectedVisibleIds.length} คน
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExport(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-teal-800/20 bg-white hover:bg-teal-100/50 px-2.5 py-1 text-xs font-medium text-teal-900 transition-colors whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>ส่งออก CSV ที่เลือก</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-xs font-medium text-teal-800 hover:text-teal-950 hover:underline px-2 py-1 whitespace-nowrap"
+              >
+                ยกเลิกการเลือก
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Full 9-column Employee Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[1120px]">
+          <table className="w-full text-left border-collapse min-w-[1140px]">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
                 <th className="py-3 pl-5 pr-3">
@@ -275,14 +348,25 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 </th>
                 <th className="py-3 px-3">ตำแหน่ง</th>
                 <th className="py-3 px-3">
-                  <button
-                    type="button"
-                    onClick={() => toggleSort('employeeId')}
-                    className="inline-flex items-center gap-1 hover:text-slate-900"
-                  >
-                    <span>รหัสพนักงาน</span>
-                    <ArrowUpDown className="h-3 w-3 opacity-60" />
-                  </button>
+                  <div className="inline-flex items-center gap-2.5">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      disabled={filtered.length === 0}
+                      aria-label="เลือกพนักงานทั้งหมด"
+                      className="h-4 w-4 rounded border-slate-300 accent-[#0F5257] cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('employeeId')}
+                      className="inline-flex items-center gap-1 hover:text-slate-900"
+                    >
+                      <span>รหัสพนักงาน</span>
+                      <ArrowUpDown className="h-3 w-3 opacity-60" />
+                    </button>
+                  </div>
                 </th>
                 <th className="py-3 px-3">
                   <button
@@ -347,21 +431,37 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((emp) => (
-                  <tr
-                    key={emp.id}
-                    onClick={() => setSelectedEmployee(emp)}
-                    className="hover:bg-teal-50/35 cursor-pointer transition-colors"
-                  >
-                    <td className="py-3 pl-5 pr-3 font-mono text-xs font-semibold text-[#0F5257] whitespace-nowrap">
-                      {emp.level}
-                    </td>
-                    <td className="py-3 px-3 text-[13px] text-slate-700 max-w-[220px] truncate">
-                      {emp.position}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                      {emp.employeeId}
-                    </td>
+                filtered.map((emp) => {
+                  const isChecked = selectedIds.has(emp.employeeId);
+                  return (
+                    <tr
+                      key={emp.id}
+                      onClick={() => setSelectedEmployee(emp)}
+                      className={`cursor-pointer transition-colors ${
+                        isChecked ? 'bg-teal-50/60 hover:bg-teal-50/80' : 'hover:bg-teal-50/35'
+                      }`}
+                    >
+                      <td className="py-3 pl-5 pr-3 font-mono text-xs font-semibold text-[#0F5257] whitespace-nowrap">
+                        {emp.level}
+                      </td>
+                      <td className="py-3 px-3 text-[13px] text-slate-700 max-w-[220px] truncate">
+                        {emp.position}
+                      </td>
+                      <td
+                        className="py-3 px-3 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <label className="inline-flex items-center gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectOne(emp.employeeId)}
+                            aria-label={`เลือก ${emp.employeeId} ${emp.name}`}
+                            className="h-4 w-4 rounded border-slate-300 accent-[#0F5257] cursor-pointer"
+                          />
+                          <span>{emp.employeeId}</span>
+                        </label>
+                      </td>
                     <td className="py-3 px-3 font-medium text-slate-900 whitespace-nowrap">
                       {emp.name}
                     </td>
@@ -377,11 +477,12 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     <td className="py-3 px-3 text-[13px] text-slate-600 whitespace-nowrap">
                       {emp.subChannel}
                     </td>
-                    <td className="py-3 pl-3 pr-5 text-[13px] text-slate-600 whitespace-nowrap">
-                      {emp.affiliation}
-                    </td>
-                  </tr>
-                ))
+                      <td className="py-3 pl-3 pr-5 text-[13px] text-slate-600 whitespace-nowrap">
+                        {emp.affiliation}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
