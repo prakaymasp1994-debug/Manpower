@@ -1,0 +1,6 @@
+{
+  "name": "ATC Manpower Control Tower",
+  "description": "ระบบบริหารจัดการและติดตามกำลังคนรายวัน พร้อมแดชบอร์ดวิเคราะห์และเชื่อมต่อข้อมูลจาก Google Sheet",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
